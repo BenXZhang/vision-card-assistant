@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AI 视觉看图管家</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f1f4f8;color:#182638;font:16px/1.6 system-ui,sans-serif}
+main{max-width:980px;margin:48px auto;padding:0 20px}header{margin-bottom:28px}
+small{letter-spacing:.16em;color:#3668a4;font-weight:700}h1{font-size:clamp(30px,5vw,48px);margin:4px 0}p{margin:6px 0;color:#516277}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:20px}.panel{background:white;border:1px solid #dce3ed;border-radius:18px;padding:24px;min-width:0}
+h2{font-size:21px;margin:0 0 16px}.drop{display:block;border:2px dashed #a6bbd4;border-radius:14px;padding:24px;text-align:center;cursor:pointer;background:#f7faff}
+.drop.over{background:#e0edff}input{max-width:100%;margin-top:12px}img{display:block;max-width:100%;max-height:320px;margin:16px auto;object-fit:contain;border-radius:10px}
+button{border:0;border-radius:10px;background:#245cb4;color:white;padding:12px 20px;font:inherit;font-weight:650;cursor:pointer;width:100%;margin-top:12px}
+button:disabled{opacity:.5;cursor:default}#status{min-height:26px;margin-top:12px;color:#52647a}
+dl{margin:0}dt{font-size:13px;font-weight:700;color:#52647a;margin-top:16px}dd{margin:4px 0;white-space:pre-wrap;overflow-wrap:anywhere}
+.tag{display:inline-block;background:#eaf1ff;color:#234a89;border-radius:20px;padding:4px 10px;margin:3px;font-size:14px}
+[hidden]{display:none!important}@media(max-width:700px){.grid{grid-template-columns:1fr}main{margin:24px auto}}
+</style>
+</head>
+<body><main>
+<header><small>VISION WORKSPACE</small><h1>AI 视觉看图管家</h1><p>上传图片，提取摘要、标签与文件名建议。</p></header>
+<div class="grid">
+<section class="panel"><h2>01 · 选择图片</h2>
+<label class="drop" id="drop">点击选择或拖入图片<br><p>JPG / PNG / WebP，最大 10 MB</p>
+<input type="file" id="file" accept="image/jpeg,image/png,image/webp"></label>
+<img id="preview" alt="图片预览" hidden>
+<button id="analyze" disabled>开始分析</button><div id="status" role="status" aria-live="polite"></div>
+</section>
+<section class="panel"><h2>02 · 分析结果</h2><p id="empty">分析完成后，结果将在这里显示。</p>
+<dl id="result" hidden><dt>图片类别</dt><dd id="category"></dd>
+<dt>核心文字摘要</dt><dd id="summary"></dd>
+<dt>结构化标签</dt><dd id="tags"></dd>
+<dt>文件名建议</dt><dd id="filename"></dd></dl></section>
+</div></main>
+<script>
+const byId=id=>document.getElementById(id);
+let selected=null, previewUrl=null, busy=false;
+function choose(file){
+  if(busy||!file)return;
+  if(!['image/jpeg','image/png','image/webp'].includes(file.type)||file.size>10*1024*1024){
+    byId('status').textContent='请选择不超过 10 MB 的 JPG、PNG 或 WebP 图片。';return;
+  }
+  selected=file;
+  if(previewUrl)URL.revokeObjectURL(previewUrl);
+  previewUrl=URL.createObjectURL(file);
+  byId('preview').src=previewUrl;byId('preview').hidden=false;
+  byId('analyze').disabled=false;byId('status').textContent=file.name;
+  byId('result').hidden=true;byId('empty').hidden=false;
+}
+byId('file').addEventListener('change',e=>choose(e.target.files[0]));
+const drop=byId('drop');
+for(const event of ['dragenter','dragover'])drop.addEventListener(event,e=>{e.preventDefault();drop.classList.add('over')});
+for(const event of ['dragleave','drop'])drop.addEventListener(event,e=>{e.preventDefault();drop.classList.remove('over')});
+drop.addEventListener('drop',e=>choose(e.dataTransfer.files[0]));
+byId('analyze').addEventListener('click',async()=>{
+  if(!selected||busy)return;
+  busy=true;byId('analyze').disabled=true;byId('file').disabled=true;
+  byId('status').textContent='正在分析，请稍候…';
+  byId('result').hidden=true;byId('empty').hidden=false;
+  try{
+    const res=await fetch('/api/analyze',{method:'POST',headers:{'Content-Type':selected.type},body:selected});
+    const data=await res.json();
+    if(!res.ok)throw new Error(typeof data.detail==='string'?data.detail:'分析失败');
+    for(const key of ['category','summary','filename'])byId(key).textContent=data[key];
+    byId('tags').replaceChildren();
+    for(const item of data.tags){
+      const tag=document.createElement('span');tag.className='tag';
+      tag.textContent=item&&typeof item==='object'?[item.name,item.value].filter(v=>v!=null).join(' · '):String(item);
+      byId('tags').append(tag);
+    }
+    byId('result').hidden=false;byId('empty').hidden=true;byId('status').textContent='分析完成。';
+  }catch(err){byId('status').textContent=err.message||'请求失败';}
+  finally{busy=false;byId('analyze').disabled=false;byId('file').disabled=false;}
+});
+</script>
+</body></html>
